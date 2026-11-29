@@ -119,9 +119,9 @@ class Tag(ApiKey, Enum):
     AUXPOWER = ApiKey(json_key="auxPower", type=EP_TYPE.SITE)
 
     # "batteryMode": unknown|normal|hold|charge|holdcharge
-    # POST /api/batterymode/<mode>: set battery mode (unknown/normal/hold/charge/holdcharge)
+    # POST /api/batterymode/<mode>: set battery mode (unknown/normal/holddischarge/charge/holdcharge/discharge")
     # Directly controls the mode of all controllable batteries. evcc behavior like 'price limit' or 'prevent discharge while fast charging' is overruled. External mode resets after 60s. The external system has to call this endpoint regularly.
-    BATTERYMODE = ApiKey(json_key="batteryMode", type=EP_TYPE.SITE, writeable=True, write_key="batterymode", options=["null", "unknown", "normal", "hold", "charge", "holdcharge"])
+    BATTERYMODE = ApiKey(json_key="batteryMode", type=EP_TYPE.SITE, writeable=True, write_key="batterymode", options=["null", "evccunknown", "normal", "holddischarge", "charge", "holdcharge"])
 
     # "battery":[{"power":0,"capacity":12,"soc":81,"controllable":false}], -> we must access this attribute via json_idx
     BATTERY = ApiKey(json_key="battery", type=EP_TYPE.SITE)
@@ -173,7 +173,8 @@ class Tag(ApiKey, Enum):
 
     # -> NONE FREQUENT
     # POST /api/batterydischargecontrol/<status>: enable/disable battery discharge control (true/false)
-    BATTERYDISCHARGECONTROL = ApiKey(json_key="batteryDischargeControl", type=EP_TYPE.SITE, writeable=True, write_key="batterydischargecontrol")
+    BATTERYDISCHARGECONTROL = ApiKey(json_key="batteryDischargeControl", type=EP_TYPE.SITE, writeable=True, write_key="batterydischargecontrol",
+                                     available_rule = AvailableRule(tag=OPTIMIZERAUTOMATIC, valid_values_uc=["0", "FALSE", "OFF"]))
 
     # POST /api/residualpower/<power>: grid residual power in W
     RESIDUALPOWER = ApiKey(json_key="residualPower", type=EP_TYPE.SITE, writeable=True, write_key="residualpower")
@@ -240,7 +241,8 @@ class Tag(ApiKey, Enum):
     BATTERYGRIDDISCHARGEACTIVE = ApiKey(json_key="batteryGridDischargeActive", type=EP_TYPE.SITE)
     # POST|DELETE /api/batterygriddischargelimit/<value>: feed-in price at or above which the battery
     # discharges into the grid - evcc accepts it only while batteryGridDischarge is enabled
-    BATTERYGRIDDISCHARGELIMIT = ApiKey(json_key="batteryGridDischargeLimit", type=EP_TYPE.SITE, write_key="batterygriddischargelimit")
+    BATTERYGRIDDISCHARGELIMIT = ApiKey(json_key="batteryGridDischargeLimit", type=EP_TYPE.SITE, write_key="batterygriddischargelimit",
+                                       available_rule = AvailableRule(tag=OPTIMIZERAUTOMATIC, valid_values_uc=["0", "FALSE", "OFF"]))
 
     FORECAST_GRID = ApiKey(entity_key="forecast_grid", json_key="forecast", type=EP_TYPE.SITE)
     FORECAST_SOLAR = ApiKey(entity_key="forecast_solar", json_key="forecast", type=EP_TYPE.SITE)

@@ -753,7 +753,11 @@ class EvccSensor(EvccBaseEntity, SensorEntity, RestoreEntity):
                 else:
                     # if the value is a list (or dict), but could not be extracted (cause of none matching indices) we need
                     # to purge the value to None!
-                    _LOGGER.debug(f"native_value(): {self.tag} {self.entity_id} COULD NOT extract value [json_idx: {self.entity_description.json_idx}] from {org_value}")
+                    try:
+                        if org_value is not None and len(org_value) > 0:
+                            _LOGGER.debug(f"native_value(): {self.tag} {self.entity_id} COULD NOT extract value [json_idx: {self.entity_description.json_idx}] from {org_value}")
+                    except:
+                        pass # ignore possible errors cause be simple debug log...
                     value = None
 
             if value is None or len(str(value)) == 0:

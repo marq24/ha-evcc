@@ -160,9 +160,11 @@ SOLARSHARE_LIST: Final = ["0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", 
 TRANSLATIONS: Final = {
     "de": {
         "batterymode": {
-            "unknown": "Unbekannt",
+            "null": "NULL",
+            "evccunknown": "nicht-bekannt",
             "normal": "normal",
             "hold": "entladen sperren",
+            "holddischarge": "entladen sperren",
             "charge": "laden...",
             "holdcharge": "laden sperren",
         },
@@ -191,9 +193,11 @@ TRANSLATIONS: Final = {
     },
     "en": {
         "batterymode": {
-            "unknown": "unknown",
+            "null": "NULL",
+            "evccunknown": "not-known",
             "normal": "normal",
             "hold": "lock discharge",
+            "holddischarge": "lock discharge",
             "charge": "charging...",
             "holdcharge": "lock charge",
         },

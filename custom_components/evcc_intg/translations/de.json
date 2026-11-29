@@ -164,9 +164,9 @@
         "name": "Batterie Modus (Auto-reset nach 60 sek)",
         "state": {
           "null": "löschen",
-          "unknown": "unbekannt",
+          "evccunknown": "nicht-bekannt",
           "normal": "normal",
-          "hold": "entladen sperren",
+          "holddischarge": "entladen sperren",
           "charge": "laden",
           "holdcharge": "laden sperren"
         }

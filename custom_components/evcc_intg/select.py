@@ -311,7 +311,7 @@ class EvccSelect(EvccBaseEntity, SelectEntity):
             # _LOGGER.error(f"{self.tag.json_key} {self.lp_idx} {value}")
             if value is None or value == "":
                 # we must patch an empty vehicle_id to 'null' to avoid the select option being set to 'unknown'
-                if Tag.LP_VEHICLENAME.json_key == self.tag.json_key:
+                if (Tag.BATTERYMODE == self.tag) or (Tag.LP_VEHICLENAME.json_key == self.tag.json_key):
                     value = "null"
                 else:
                     value = 'unknown'
@@ -347,7 +347,7 @@ class EvccSelect(EvccBaseEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         try:
-            if "null" == str(option):
+            if "null" == str(option).lower():
                 await self.coordinator.async_write_tag(self.tag, None, self)
             else:
                 #if Tag.LP_VEHICLENAME == self.tag:

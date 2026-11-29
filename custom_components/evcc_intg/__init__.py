@@ -402,7 +402,9 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         # configuration entries
         self._config_entities = {}
 
-        self._version = None
+        self._version_data = None
+        # a parseable version info for evcc
+        self._evcc_version:Version = None
         self._grid_data_as_object = False
         self._battery_data_as_object = False
         self._watchdog = None
@@ -518,6 +520,13 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         self.bridge.clear_data()
         self.data.clear()
 
+    def is_evcc_version_or_higher(self, other:Version):
+        if self._evcc_version is not None and other is not None:
+            return self._evcc_version >= other
+        else:
+            _LOGGER.debug(f"isEvccVersionOrHigher() was called but NO '_evcc_version' is present - return True by default")
+            return True
+
     async def read_evcc_config_on_startup(self, hass: HomeAssistant):
         # we will fetch the config from evcc:
         # b) vehicles
@@ -533,9 +542,9 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             return False
 
         if Tag.VERSION.json_key in initdata:
-            self._version = initdata[Tag.VERSION.json_key]
+            self._version_data = initdata[Tag.VERSION.json_key]
         else:
-            self._version = "UNKNOWN"
+            self._version_data = "UNKNOWN"
 
         # Something I just learned - the 'identifiers' is a LIST of keys which are used to identify one device...
         # E.g., if the identifiers contain just the 'domain', then all instances (config_entries) will be shown
@@ -548,7 +557,7 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             "identifiers": {(DOMAIN, unique_device_id)},
             "manufacturer": MANUFACTURER,
             "name": f"{NAME} [{self._system_id}]",
-            "sw_version": f"{self._version}",
+            "sw_version": f"{self._version_data}",
             "model": None
         }
 
@@ -665,6 +674,11 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
 
         # need to read the initial evcc version information (and truncate possible nightly build tags)
         _version_info, _version_info_raw = EvccApiBridge.read_version(initdata)
+        if _version_info is not None and len(_version_info) > 0:
+            try:
+                self._evcc_version = Version(_version_info)
+            except BaseException as exc:
+                _LOGGER.info(f"read_evcc_config_on_startup(): [1] Exception when trying handle _version_info: '{_version_info}' | raw version: '{_version_info_raw}'")
 
         # here we have an issue, when there is no grid data
         # available (or is no object) at system start....
@@ -675,13 +689,9 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
                 "energy"    in grid_obj or
                 "powers"    in grid_obj):
                 self._grid_data_as_object = True
-        elif _version_info is not None and len(_version_info) > 0:
-            try:
-                if Version(_version_info) >= Version("0.133.0"):
-                    self._grid_data_as_object = True
-
-            except BaseException as exc:
-                _LOGGER.info(f"read_evcc_config_on_startup(): [1] Exception when trying handle _version_info: '{_version_info}' | raw version: '{_version_info_raw}'")
+        elif self._evcc_version is not None:
+            if self._evcc_version >= Version("0.133.0"):
+                self._grid_data_as_object = True
 
         # we must check, if the battery is just a ARRAY... or if it's a OBJECT
         if "battery" in initdata and initdata["battery"] is not None and isinstance(initdata["battery"], (dict, list)):
@@ -809,6 +819,20 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
                             ret = a_obj[a_tag.json_key]
                         elif a_tag.json_key_alias is not None and a_tag.json_key_alias in a_obj:
                             ret = a_obj[a_tag.json_key_alias]
+
+                # special name-patching for BATTERYMODE... thanks!
+                if a_tag == Tag.BATTERYMODE:
+                    # since HA can't show a custom name for "unknown" - we must patch the return value
+                    # in the UI...
+                    if ret == "unknown":
+                        ret = "evccunknown"
+
+                    # requirement for evcc 0.320.0: to be compatible with older evcc versions, where the BATTERYMODE will
+                    # report just 'hold' and not ('holddischarge'), so we 'patch' 'hold' to 'holddischarge'
+                    # (and the version compare is not required - only when we write the check is required)
+                    # if self.is_evcc_version_or_higher(Version("0.320.0")) == False:
+                    elif ret == "hold":
+                        ret = "holddischarge"
 
             elif a_tag.type == EP_TYPE.EVOPT:
                 ret = self.data.get(EP_TYPE.EVOPT.value, {}).get(a_tag.json_key, None)
@@ -1020,8 +1044,8 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
 
     async def async_deactivate_loadpoint(self, new_state: bool, loadpoint_idx_as_int: int = -1):
         # 1. we will set the new loadpoint state
-        # 2. we must trigger a evcc restart...
-        # 3. we must triffer a integration restart...
+        # 2. we must trigger an evcc restart...
+        # 3. we must trigger an integration restart...
         if loadpoint_idx_as_int > -1:
             response_obj = await self.bridge.loadpoint_disable(new_state, loadpoint_idx_as_int)
             if isinstance(response_obj, dict):
@@ -1054,23 +1078,23 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             return {"evcc_intg_error": "No loadpoint index provided",
                     "evcc_intg_message": "WFT?!"}
 
-    async def async_press_tag(self, a_tag: Tag, value, idx: str = None, entity: Entity = None) -> dict:
-        result = await self.bridge.press_tag(a_tag, value, idx)
-        _LOGGER.debug(f"async_press_tag(): press result: {result}")
+    async def async_press_tag(self, a_tag: Tag, value, idx: str = None, entity: Entity = None):
+        result_success, payload = await self.bridge.press_tag(a_tag, value, idx)
+        _LOGGER.debug(f"async_press_tag(): press result: {result_success} - {payload}")
 
         if a_tag == Tag.EVCC_SHUTDOWN:
-            if result.get(a_tag.json_key, False):
+            if result_success:
                 _LOGGER.info(f"async_press_tag(): EVCC shutdown initiated successfully... we need to reschedule a reconnect!")
                 self.stop_watchdog()
                 self.bridge.clear_data(clear_evcc_data=False)
                 async_call_later(self.hass, 15, self.start_watchdog)
             else:
-                _LOGGER.info(f"async_press_tag(): EVCC shutdown failed with result: {result}")
+                _LOGGER.info(f"async_press_tag(): EVCC shutdown failed with result: {result_success} - {payload}")
         else:
             if entity is not None and not self.bridge.ws_connected:
                 entity.async_schedule_update_ha_state(force_refresh=True)
 
-        return result
+        return result_success
 
     async def async_write_tag(self, a_tag: Tag, value, the_entity: Entity = None) -> dict:
         """Update single data"""
@@ -1115,41 +1139,54 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
                     # finally setting the resulting post data as value...
                     value = post_data
 
-        result = await self.bridge.write_tag(a_tag, value, idx_str, evcc_internal_id)
-        _LOGGER.debug(f"write result: {result}")
+        # special name-patching for BATTERYMODE... thanks!
+        if a_tag == Tag.BATTERYMODE and value is not None:
 
-        if a_tag.json_key not in result or result[a_tag.json_key] is None:
-            _LOGGER.info(f"could not write value: '{value}' to: {a_tag} result was: {result}")
-        else:
-            # IMH0 it's quite tricky to patch the self.data object here... but we try!
-            # 2026/05/15: actually patching the self.data object should not be required anylonger
-            # when the websocket connection is in use - since with the websocket connection the
-            # updated evcc data will/should be instantly populated into our HA integration...
-            if a_tag.type == EP_TYPE.SITE:
-                if a_tag.json_key in self.data:
-                    self.data[a_tag.json_key] = value
+            # since HA can't show a custom name for "unknown" - we must patch the return value
+            # in the UI...
+            if value == "evccunknown":
+                value = "unknown"
 
-            elif a_tag.type == EP_TYPE.LOADPOINTS:
-                if idx_str is not None:
-                    idx = int(idx_str)
-                    if len(self.data[JSONKEY_LOADPOINTS]) > idx - 1:
-                        lp_data_at_index = self.data[JSONKEY_LOADPOINTS][idx - 1]
-                        if a_tag.json_key in lp_data_at_index:
-                            if a_tag.subtype is not None and isinstance(lp_data_at_index[a_tag.json_key], dict):
-                                lp_data_at_index[a_tag.json_key][a_tag.subtype] = value
-                            else:
-                                lp_data_at_index[a_tag.json_key] = value
+            # requirement before evcc 0.320.0
+            # 'holddischarge' value has to be written as 'hold'
+            elif value == 'holddischarge':
+                if self.is_evcc_version_or_higher(Version("0.320.0")) == False:
+                    option == 'hold'
 
-            elif a_tag.type == EP_TYPE.VEHICLES:
-                # TODO ?!
-                _LOGGER.debug(f"{a_tag} no data update handling for {EP_TYPE.VEHICLES.value} implemented yet - let websocket handle it")
-                pass
+        result_success, payload = await self.bridge.write_tag(a_tag, value, idx_str, evcc_internal_id)
+        _LOGGER.debug(f"async_write_tag(): write result: {result_success} - {payload}")
 
-        if the_entity is not None and not self.bridge.ws_connected:
-            _LOGGER.debug(f"schedule update...")
-            the_entity.async_schedule_update_ha_state(force_refresh=True)
+        if not self.bridge.ws_connected:
+            if result_success:
+                # IMH0 it's quite tricky to patch the self.data object here... but we try!
+                # 2026/05/15: actually patching the self.data object should not be required anylonger
+                # when the websocket connection is in use - since with the websocket connection the
+                # updated evcc data will/should be instantly populated into our HA integration...
+                if a_tag.type == EP_TYPE.SITE:
+                    if a_tag.json_key in self.data:
+                        self.data[a_tag.json_key] = value
 
-        return result
+                elif a_tag.type == EP_TYPE.LOADPOINTS:
+                    if idx_str is not None:
+                        idx = int(idx_str)
+                        if len(self.data[JSONKEY_LOADPOINTS]) > idx - 1:
+                            lp_data_at_index = self.data[JSONKEY_LOADPOINTS][idx - 1]
+                            if a_tag.json_key in lp_data_at_index:
+                                if a_tag.subtype is not None and isinstance(lp_data_at_index[a_tag.json_key], dict):
+                                    lp_data_at_index[a_tag.json_key][a_tag.subtype] = value
+                                else:
+                                    lp_data_at_index[a_tag.json_key] = value
+
+                elif a_tag.type == EP_TYPE.VEHICLES:
+                    # TODO ?!
+                    _LOGGER.debug(f"{a_tag} no data update handling for {EP_TYPE.VEHICLES.value} implemented yet - let websocket handle it")
+                    pass
+
+            if the_entity is not None:
+                _LOGGER.debug(f"schedule update...")
+                the_entity.async_schedule_update_ha_state(force_refresh=True)
+
+        return result_success
 
     @staticmethod
     def _convert_time(value):
@@ -1202,7 +1239,7 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             "manufacturer": MANUFACTURER,
             "name": f"{NAME_SHORT} - {self.lang_map["device_name_loadpoint"]} {addon} [{self._system_id}]{self.lang_map["disabled_loadpoint"] if is_lp_disabled else ""}",
             "model": f"{self.lang_map["device_name_loadpoint"]} {addon} [{self._system_id}]",
-            "sw_version": f"{self._version}"
+            "sw_version": f"{self._version_data}"
         }
         return a_device_info_dict
 
@@ -1214,7 +1251,7 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             "manufacturer": MANUFACTURER,
             "name": f"{NAME_SHORT} - {self.lang_map["device_name_vehicle"]} {addon} [{self._system_id}]",
             "model": f"{self.lang_map["device_name_vehicle"]} {addon} [{self._system_id}]",
-            "sw_version": f"{self._version}"
+            "sw_version": f"{self._version_data}"
         }
         return a_device_info_dict
 
@@ -1226,7 +1263,7 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             "manufacturer": MANUFACTURER,
             "name": f"{NAME_SHORT} - {self.lang_map["device_name_circuit"]} {addon} [{self._system_id}]",
             "model": f"{self.lang_map["device_name_circuit"]} {addon} [{self._system_id}]",
-            "sw_version": f"{self._version}"
+            "sw_version": f"{self._version_data}"
         }
         return a_device_info_dict
 
@@ -1248,7 +1285,7 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             "manufacturer": MANUFACTURER,
             "name": f"{NAME_SHORT} - {self.lang_map[device_name_meter_trans_key]} {addon} [{self._system_id}]",
             "model": f"{self.lang_map[device_name_meter_trans_key]} {addon} [{self._system_id}]",
-            "sw_version": f"{self._version}"
+            "sw_version": f"{self._version_data}"
         }
         return a_device_info_dict
 

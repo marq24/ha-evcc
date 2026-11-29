@@ -166,9 +166,9 @@
         "name": "Battery mode (auto-reset after 60 sec)",
         "state": {
           "null": "delete",
-          "unknown": "unknown",
+          "evccunknown": "not-known",
           "normal": "normal",
-          "hold": "lock discharge",
+          "holddischarge": "lock discharge",
           "charge": "charge",
           "holdcharge": "lock charge"
         }

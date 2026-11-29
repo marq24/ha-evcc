@@ -104,6 +104,12 @@ async def _do_request(method: Callable, return_raw_client_response:bool=False) -
                         if "application/json" in res.content_type.lower():
                             try:
                                 data = await res.json()
+                                try:
+                                    if str(res.request_info.method) != "GET":
+                                        _LOGGER.debug(f"_do_request(): status: {res.status} | {res.request_info.method} | {res.request_info.url} | {type(data).__name__} | {data}")
+                                except:
+                                    pass # we will ignore errors during debug logging...
+
                                 if data is None:
                                     if return_raw_client_response:
                                         return {RAW_CLIENT_RESPONSE_KEY: res}
@@ -128,6 +134,7 @@ async def _do_request(method: Callable, return_raw_client_response:bool=False) -
 
                                 else:
                                     # it's a single plain value (number, string, bool)
+                                    #_LOGGER.debug(f"_do_request(): {res.request_info.method} | {res.request_info.url} | {type(data).__name__} | {data}")
                                     return data
 
                             except JSONDecodeError as json_exc:
@@ -165,6 +172,8 @@ async def _do_request(method: Callable, return_raw_client_response:bool=False) -
         _LOGGER.info(f"_do_request() Timeout!!!: {type(timeout_err).__name__} - {timeout_err}", stack_info=True)
     except Exception as other:
         _LOGGER.warning(f"_do_request() unexpected: {type(other).__name__} - {other}", stack_info=True)
+
+    return None
 
 @staticmethod
 def calculate_session_sums(sessions_resp, json_resp: dict):
@@ -1176,15 +1185,14 @@ class EvccApiBridge:
         else:
             return False
 
-    async def press_tag(self, a_tag: Tag, value, idx: str = None) -> dict:
-        ret = {}
 
+    async def press_tag(self, a_tag: Tag, value, idx: str = None):
+        op_result = None
         # 'configuration' types MUST be authorized
         if a_tag.type == EP_TYPE.EVCCCONF:
             if not await self.ensure_session_is_authorized():
                 _LOGGER.warning(f"press_tag(): could not authorize session - skipping: {a_tag.json_key}, value: {value}, idx: {idx}")
-                ret[a_tag.json_key] = False
-                return ret
+                return False, {"err": "evcc password required for operation"}
 
         # check, if we must "re-write" the type...
         if hasattr(a_tag, "write_type") and a_tag.write_type is not None:
@@ -1195,14 +1203,14 @@ class EvccApiBridge:
         # if there is NO-PAYLOAD for a TRIGGER
         if value == IS_TRIGGER:
             # we will just post "no-data" to the f"{host}/api/{a_tag.write_key}"
-            ret[a_tag.json_key] = await self.press_trigger_key(a_tag.write_key, a_tag.expected_http_status_response)
+            op_result = await self._press_trigger_key(a_tag.write_key, a_tag.expected_http_status_response)
 
         elif final_type == EP_TYPE.LOADPOINTS and idx is not None:
-            ret[a_tag.json_key] = await self.press_loadpoint_key(idx, a_tag.write_key, value)
+            op_result = await self._press_loadpoint_key(idx, a_tag.write_key, value)
 
         elif final_type == EP_TYPE.SITE:
             # a site button without payload removes the value (DELETE), e.g. the battery grid charge limit
-            ret[a_tag.json_key] = await self.write_site_key(a_tag.write_key, value)
+            op_result = await self._write_site_key(a_tag.write_key, value)
 
         elif final_type == EP_TYPE.VEHICLES:
             # before we can write something to the vehicle endpoints, we must know the vehicle_id!
@@ -1212,14 +1220,22 @@ class EvccApiBridge:
                     int_idx = int(idx) - 1
                     vehicle_id = self._data[JSONKEY_LOADPOINTS][int_idx][Tag.LP_VEHICLENAME.json_key]
                     if vehicle_id is not None:
-                        ret[a_tag.json_key] = await self.press_vehicle_key(vehicle_id, a_tag.write_key, value)
+                        op_result = await self._press_vehicle_key(vehicle_id, a_tag.write_key, value)
 
                 except Exception as err:
-                    _LOGGER.info(f"could not find a connected vehicle at loadpoint: {idx}")
+                    err_msg = f"could not find a connected vehicle at loadpoint: {idx} - {type(err).__name__}: {err}"
+                    _LOGGER.info(err_msg)
+                    op_result = {"err": err_msg}
 
-        return ret
+        # final result handling
+        if op_result is None:
+            return False, op_result
+        if isinstance(op_result, dict):
+            if "err" in op_result:
+                return False, op_result
+        return True, op_result
 
-    async def press_trigger_key(self, write_key, expected_response_http_status:int=None) -> dict:
+    async def _press_trigger_key(self, write_key, expected_response_http_status:int=None) -> bool:
         req = f"{self.host}/api/{write_key}"
         _LOGGER.debug(f"press_trigger_key(): POST request: {req}")
         resp = await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout), return_raw_client_response=True)
@@ -1234,7 +1250,7 @@ class EvccApiBridge:
             _LOGGER.warning(f"press_trigger_key(): need to handle response for '{write_key}' -> received: {resp}")
             return False
 
-    async def press_loadpoint_key(self, lp_idx, write_key, value) -> dict:
+    async def _press_loadpoint_key(self, lp_idx, write_key, value):
         # idx will start with 1!
         if isinstance(value, (bool, int, float)):
             value = str(value).lower()
@@ -1246,64 +1262,62 @@ class EvccApiBridge:
             if write_key == Tag.LP_DETECTVEHICLE.write_key:
                 req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{lp_idx}/vehicle"
                 _LOGGER.debug(f"PATCH request: {req}")
+                # the 'detect vehicle is quite different - the PATCH request does not return anything...
                 r_json = await _do_request(method=self.web_session.patch(url=req, ssl=False, timeout=static_5sec_timeout))
+                if r_json is not None and isinstance(r_json, dict) and len(r_json) == 0:
+                    return "success"
+                return r_json
             else:
                 req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{lp_idx}/{write_key}"
                 _LOGGER.debug(f"DELETE request: {req}")
-                r_json = await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
+                return await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
         else:
             req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{lp_idx}/{write_key}/{value}"
             _LOGGER.debug(f"POST request: {req}")
-            r_json = await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
+            return await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
 
-        if r_json or (r_json is not None and isinstance(r_json, (dict, list))):
-            return r_json
-        else:
-            return {"err": "no response from evcc"}
-
-    async def press_vehicle_key(self, vehicle_id: str, write_key, value) -> dict:
+    async def _press_vehicle_key(self, vehicle_id: str, write_key, value) -> dict:
         if isinstance(value, (bool, int, float)):
             value = str(value).lower()
         elif value is not None:
             value = str(value)
 
         _LOGGER.info(f"going to press a button with payload '{value}' for key '{write_key}' to evcc-vehicle{vehicle_id}@{self.host}")
-        r_json = None
         if value is None:
             if write_key == Tag.VEHICLEPLANSDELETE.write_key:
                 req = f"{self.host}/api/{EP_TYPE.VEHICLES.value}/{vehicle_id}/{write_key}"
                 _LOGGER.debug(f"DELETE request: {req}")
-                r_json = await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
+                return await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
             else:
-                pass
+                _LOGGER.warning(f"_press_vehicle_key(): ONLY VEHICLEPLANSDELETE Tag is allowed with 'None' value")
+                return {"err": "ONLY VEHICLEPLANSDELETE Tag is allowed with 'None' value"}
         else:
             req = f"{self.host}/api/{EP_TYPE.VEHICLES.value}/{vehicle_id}/{write_key}/{value}"
             _LOGGER.debug(f"POST request: {req}")
-            r_json = await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
+            return await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
 
-        if r_json or (r_json is not None and isinstance(r_json, (dict, list))):
-            if (hasattr(r_json, "len") and len(r_json) > 0) or isinstance(r_json, (Number, str, dict)):
-                r_json[write_key] = "OK"
-            return r_json
-        else:
-            return {"err": "no response from evcc"}
 
-    async def write_tag(self, tag: Tag, value, idx_str: str = None, evcc_internal_id:str = None) -> dict:
-        ret = {}
+    async def write_tag(self, tag: Tag, value, idx_str: str = None, evcc_internal_id:str = None):
+        op_result = None
+        if tag.type == EP_TYPE.EVCCCONF:
+            if not await self.ensure_session_is_authorized():
+                _LOGGER.warning(f"press_tag(): could not authorize session - skipping: {tag.json_key}, value: {value}, idx_str: {idx_str}")
+                return False, {"err": "evcc password required for operation"}
+
         if hasattr(tag, "write_type") and tag.write_type is not None:
             final_type = tag.write_type
         else:
             final_type = tag.type
 
         if final_type == EP_TYPE.SITE:
-            ret[tag.json_key] = await self.write_site_key(tag.write_key, value)
+            op_result = await self._write_site_key(tag.write_key, value)
 
         elif final_type == EP_TYPE.LOADPOINTS and idx_str is not None:
-            ret[tag.json_key] = await self.write_loadpoint_key(idx_str, tag.write_key, value)
+            op_result = await self._write_loadpoint_key(idx_str, tag.write_key, value)
 
         elif final_type == EP_TYPE.VEHICLES:
             if evcc_internal_id is not None:
-                ret[tag.json_key] = await self.write_vehicle_key(evcc_internal_id, tag.write_key, value)
+                op_result = await self._write_vehicle_key(evcc_internal_id, tag.write_key, value)
             else:
                 # before we can write something to the vehicle endpoints, we must know the vehicle_id!
                 # -> so we have to grab from the loadpoint the current vehicle!
@@ -1312,14 +1326,22 @@ class EvccApiBridge:
                         int_idx = int(idx_str) - 1
                         vehicle_id = self._data[JSONKEY_LOADPOINTS][int_idx][Tag.LP_VEHICLENAME.json_key]
                         if vehicle_id is not None:
-                            ret[tag.json_key] = await self.write_vehicle_key(vehicle_id, tag.write_key, value)
+                            op_result = await self._write_vehicle_key(vehicle_id, tag.write_key, value)
 
                     except Exception as err:
-                        _LOGGER.info(f"could not find a connected vehicle at loadpoint: {idx_str}")
+                        err_msg = f"could not find a connected vehicle at loadpoint: {idx_str} - {type(err).__name__}: {err}"
+                        _LOGGER.info(err_msg)
+                        op_result = {"err": err_msg}
 
-        return ret
+        # final result handling
+        if op_result is None:
+            return False, op_result
+        if isinstance(op_result, dict):
+            if "err" in op_result:
+                return False, op_result
+        return True, op_result
 
-    async def write_site_key(self, write_key, value) -> dict:
+    async def _write_site_key(self, write_key, value) -> dict:
         post_data = None
         if isinstance(value, (bool, int, float)):
             value = str(value).lower()
@@ -1328,46 +1350,40 @@ class EvccApiBridge:
         elif value is not None:
             value = str(value)
 
-        _LOGGER.info(f"going to write '{value}' for key '{write_key}' to evcc-site@{self.host}")
+        _LOGGER.debug(f"going to write '{value}' for key '{write_key}' to evcc-site@{self.host}")
         r_json = None
         if value is None:
             req = f"{self.host}/api/{write_key}"
             _LOGGER.debug(f"DELETE request: {req}")
-            r_json = await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
+            return await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
         else:
             if post_data:
                 req = f"{self.host}/api/{write_key}"
             else:
                 req = f"{self.host}/api/{write_key}/{value}"
             _LOGGER.debug(f"POST request: {req}")
-            r_json = await _do_request(method=self.web_session.post(url=req, json=post_data, ssl=False, timeout=static_5sec_timeout))
+            return await _do_request(method=self.web_session.post(url=req, json=post_data, ssl=False, timeout=static_5sec_timeout))
 
-        if r_json or (r_json is not None and isinstance(r_json, (dict, list))):
-            return r_json
-        else:
-            return {"err": "no response from evcc"}
-
-    async def write_loadpoint_key(self, lp_idx_str, write_key, value) -> dict:
+    async def _write_loadpoint_key(self, lp_idx_str, write_key, value) -> dict:
         # lp_idx_str will start with 1!
         if isinstance(value, (bool, int, float)):
             value = str(value).lower()
         elif value is not None:
             value = str(value)
 
-        _LOGGER.info(f"going to write '{value}' for key '{write_key}' to evcc-loadpoint{lp_idx_str}@{self.host}")
-        r_json = None
+        _LOGGER.debug(f"going to write '{value}' for key '{write_key}' to evcc-loadpoint{lp_idx_str}@{self.host}")
         if value is None:
             # DELETE...
             req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{lp_idx_str}/{write_key}"
             _LOGGER.debug(f"DELETE request: {req}")
-            r_json = await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
+            return await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
         else:
 
             if not write_key.startswith("plan/strategy"):
                 # default handling for all other keys...
                 req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{lp_idx_str}/{write_key}/{value}"
                 _LOGGER.debug(f"POST request: {req}")
-                r_json = await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
+                return await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
 
             else:
                 # VERY SPECIAL HANDLING for 'plan/strategy' write process... [this is still quite a HACK!]
@@ -1398,83 +1414,63 @@ class EvccApiBridge:
                                 req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{lp_idx_str}/{write_key}"
 
                             _LOGGER.debug(f"POST request: {req} - sending payload: {payload_json}")
-                            r_json = await _do_request(method=self.web_session.post(url=req, json=payload_json, ssl=False, timeout=static_5sec_timeout))
+                            return await _do_request(method=self.web_session.post(url=req, json=payload_json, ssl=False, timeout=static_5sec_timeout))
                         else:
                             _LOGGER.info(f"no previous 'effectivePlanStrategy' object found for loadpoint: {lp_idx_str} - {lp_object}")
 
                     except Exception as err:
                         _LOGGER.info(f"could not find a connected vehicle at loadpoint: {lp_idx_str} - {type(err).__name__} - {err}")
+                        return {"err": f"could not perform plan/strategy: {err}"}
 
-        if r_json or (r_json is not None and isinstance(r_json, (dict, list))):
-            return r_json
-        else:
-            return {"err": "no response from evcc"}
-
-    async def write_vehicle_key(self, vehicle_id: str, write_key, value) -> dict:
+    async def _write_vehicle_key(self, vehicle_id: str, write_key, value) -> dict:
         post_data = None
         if isinstance(value, (dict, list)):
             post_data = value
-            _LOGGER.info(f"going to post: '{value}' to '{write_key}' to evcc-vehicle{vehicle_id}@{self.host}")
+            _LOGGER.debug(f"going to post: '{value}' to '{write_key}' to evcc-vehicle{vehicle_id}@{self.host}")
             req = f"{self.host}/api/{EP_TYPE.VEHICLES.value}/{vehicle_id}/{write_key}"
         else:
             if isinstance(value, (bool, int, float)):
                 value = str(value).lower()
             else:
                 value = str(value)
-            _LOGGER.info(f"going to write '{value}' for key '{write_key}' to evcc-vehicle{vehicle_id}@{self.host}")
+            _LOGGER.debug(f"going to write '{value}' for key '{write_key}' to evcc-vehicle{vehicle_id}@{self.host}")
             req = f"{self.host}/api/{EP_TYPE.VEHICLES.value}/{vehicle_id}/{write_key}/{value}"
 
         _LOGGER.debug(f"POST request: {req}")
-        r_json = await _do_request(method=self.web_session.post(url=req, json=post_data, ssl=False, timeout=static_5sec_timeout))
-
-        if r_json:
-            return r_json
-        else:
-            return {"err": "no response from evcc"}
+        return await _do_request(method=self.web_session.post(url=req, json=post_data, ssl=False, timeout=static_5sec_timeout))
 
     async def write_loadpoint_plan(self, idx: str, energy: str, rfc_date: str):
         try:
-            r_json = None
             if energy is not None and rfc_date is not None:
                 # WRITE PLAN...
                 req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{idx}/plan/energy/{energy}/{rfc_date}"
                 _LOGGER.debug(f"POST request: {req}")
-                r_json = await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
+                return await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
             else:
                 # DELETE PLAN...
                 req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{idx}/plan/energy"
                 _LOGGER.debug(f"DELETE request: {req}")
-                r_json = await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
-
-            if r_json or (r_json is not None and isinstance(r_json, (dict, list))):
-                return r_json
-            else:
-                return {"err": "no response from evcc"}
+                return await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
 
         except Exception as err:
             _LOGGER.info(f"could not write to loadpoint: {idx}")
+            return {"err": f"could not write loadpoint plan: {err}"}
 
     async def write_vehicle_plan(self, vehicle_id:str, soc:str, rfc_date:str, precondition: int | None = None):
         if vehicle_id is not None:
             try:
-                r_json = None
                 if soc is not None and rfc_date is not None:
                     # WRITE PLAN...
                     req = f"{self.host}/api/{EP_TYPE.VEHICLES.value}/{vehicle_id}/plan/soc/{soc}/{rfc_date}"
                     if precondition is not None and precondition > 0:
                         req += f"?precondition={precondition}"
                     _LOGGER.debug(f"POST request: {req}")
-                    r_json = await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
+                    return await _do_request(method=self.web_session.post(url=req, ssl=False, timeout=static_5sec_timeout))
                 else:
                     # DELETE PLAN...
                     req = f"{self.host}/api/{EP_TYPE.VEHICLES.value}/{vehicle_id}/plan/soc"
                     _LOGGER.debug(f"DELETE request: {req}")
-                    r_json = await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
-
-                if r_json or (r_json is not None and isinstance(r_json, (dict, list))):
-                    return r_json
-                else:
-                    return {"err": "no response from evcc"}
+                    return await _do_request(method=self.web_session.delete(url=req, ssl=False, timeout=static_5sec_timeout))
 
             except Exception as err:
                 _LOGGER.error(f"could not write vehicle plan for vehicle: {vehicle_id}, error: {err}")
