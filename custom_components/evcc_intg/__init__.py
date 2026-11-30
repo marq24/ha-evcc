@@ -1151,7 +1151,7 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             # 'holddischarge' value has to be written as 'hold'
             elif value == 'holddischarge':
                 if self.is_evcc_version_or_higher(Version("0.320.0")) == False:
-                    option == 'hold'
+                    value == "hold"
 
         result_success, payload = await self.bridge.write_tag(a_tag, value, idx_str, evcc_internal_id)
         _LOGGER.debug(f"async_write_tag(): write result: {result_success} - {payload}")
