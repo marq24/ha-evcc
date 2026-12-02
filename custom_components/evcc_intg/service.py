@@ -77,16 +77,23 @@ class EvccService:
         # Validate input
         if input_date_str is not None:
             try:
-                # date is YYYY-MM-DD HH:MM.SSS -> need to convert it to a UTC based RFC3339
+                # date is YYYY-MM-DD HH:MM.SSS
                 # 1. Parse naive string
                 start = datetime.datetime.strptime(input_date_str, "%Y-%m-%d %H:%M:%S")
                 start = start.replace(second=0)
 
                 # 2. Get HA's configured local timezone (e.g., "Europe/Paris" or "America/New_York")
-                # 3. Mark as HA local time, then convert to UTC
+                # 3. Mark as HA local time...
                 start_local = start.replace(tzinfo=zoneinfo.ZoneInfo(self._hass.config.time_zone))
-                start_utc = start_local.astimezone(datetime.timezone.utc)
-                rfc_date = start_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+                if coordinator.evcc_tz is not None:
+                    #4 a ...then convert to evcc backend timezone...
+                    start_evcc_tz = start_local.astimezone(coordinator.evcc_tz)
+                    rfc_date = start_evcc_tz.strftime("%Y-%m-%dT%H:%M:%S")
+                else:
+                    #4 b ...then convert to UTC [datetime.timezone.utc is zoneinfo.ZoneInfo("UTC")
+                    start_utc = start_local.astimezone(zoneinfo.ZoneInfo("UTC"))
+                    rfc_date = start_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
                 # Vehicle plan
                 if vehicle_name is not None and vehicle_name in available_vehicles and isinstance(soc, int) and soc > 0:

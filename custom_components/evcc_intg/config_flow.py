@@ -5,7 +5,7 @@ import aiohttp
 import probatio
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult, SOURCE_RECONFIGURE
-from homeassistant.const import CONF_HOST, CONF_SCAN_INTERVAL, ATTR_SW_VERSION, CONF_NAME, CONF_PASSWORD, UnitOfTime
+from homeassistant.const import CONF_HOST, CONF_SCAN_INTERVAL, CONF_NAME, CONF_PASSWORD, UnitOfTime
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers import selector
 
@@ -93,7 +93,6 @@ class EvccFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 # check, if another config does not already exist
                 self._abort_if_unique_id_configured()
 
-                user_input[ATTR_SW_VERSION] = self._version
                 user_input[CONF_SCAN_INTERVAL]                  = max(5, user_input[CONF_SCAN_INTERVAL])
                 user_input[CONF_EXTENDED_VEHICLE_DATA_INTERVAL] = max(5, user_input[CONF_EXTENDED_VEHICLE_DATA_INTERVAL])
                 user_input[CONF_EXTENDED_METER_DATA_INTERVAL]   = max(5, user_input[CONF_EXTENDED_METER_DATA_INTERVAL])

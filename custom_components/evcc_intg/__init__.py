@@ -4,6 +4,7 @@ import logging
 import os
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 from typing import Any, Final
 
@@ -385,6 +386,8 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
 
         # config_entry required to be able to launch watchdog in config_entry context
         self._config_entry = config_entry
+        
+        self.evcc_tz:ZoneInfo = None
 
         # attribute creation
         self._cost_type = None
@@ -401,7 +404,6 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         # so for now we keep this config data separate from our core
         # configuration entries
         self._config_entities = {}
-
         self._version_data = None
         # a parseable version info for evcc
         self._evcc_version:Version = None
@@ -545,6 +547,15 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
             self._version_data = initdata[Tag.VERSION.json_key]
         else:
             self._version_data = "UNKNOWN"
+
+
+        if "timezone" in initdata:
+            raw_tz_info = initdata["timezone"]
+            try:
+                self.evcc_tz = ZoneInfo(raw_tz_info.strip())
+            except ZoneInfoNotFoundError:
+                _LOGGER.info(f"read_evcc_config_on_startup(): could not parse timezone info '{raw_tz_info}'")
+                self.evcc_tz = None
 
         # Something I just learned - the 'identifiers' is a LIST of keys which are used to identify one device...
         # E.g., if the identifiers contain just the 'domain', then all instances (config_entries) will be shown
