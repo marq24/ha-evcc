@@ -84,7 +84,8 @@ class EvccService:
 
                 # 2. Get HA's configured local timezone (e.g., "Europe/Paris" or "America/New_York")
                 # 3. Mark as HA local time...
-                start_local = start.replace(tzinfo=zoneinfo.ZoneInfo(self._hass.config.time_zone))
+                hass_tz = await self._hass.async_add_executor_job(zoneinfo.ZoneInfo, self._hass.config.time_zone)
+                start_local = start.replace(tzinfo=hass_tz)
 
                 # if coordinator.evcc_tz is not None:
                 #     #4 a ...then convert to evcc backend timezone...
@@ -92,7 +93,8 @@ class EvccService:
                 #     rfc_date = start_evcc_tz.strftime("%Y-%m-%dT%H:%M:%S")
                 # else:
                 #4 b ...then convert to UTC [datetime.timezone.utc is zoneinfo.ZoneInfo("UTC")
-                start_utc = start_local.astimezone(zoneinfo.ZoneInfo("UTC"))
+                utc_tz = await self._hass.async_add_executor_job(zoneinfo.ZoneInfo, "UTC")
+                start_utc = start_local.astimezone(utc_tz)
                 rfc_date = start_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
                 # Vehicle plan

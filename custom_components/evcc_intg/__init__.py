@@ -386,7 +386,7 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
 
         # config_entry required to be able to launch watchdog in config_entry context
         self._config_entry = config_entry
-        
+
         self.evcc_tz:ZoneInfo = None
 
         # attribute creation
@@ -552,9 +552,9 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         if "timezone" in initdata:
             raw_tz_info = initdata["timezone"]
             try:
-                self.evcc_tz = ZoneInfo(raw_tz_info.strip())
+                self.evcc_tz = await hass.async_add_executor_job(ZoneInfo, raw_tz_info.strip())
             except ZoneInfoNotFoundError:
-                _LOGGER.info(f"read_evcc_config_on_startup(): could not parse timezone info '{raw_tz_info}'")
+                _LOGGER.info(f"read_evcc_config_on_startup(): could not parse ZoneInfo from timezone attribute: '{raw_tz_info}'")
                 self.evcc_tz = None
 
         # Something I just learned - the 'identifiers' is a LIST of keys which are used to identify one device...
