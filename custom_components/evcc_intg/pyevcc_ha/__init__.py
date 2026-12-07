@@ -279,6 +279,11 @@ class EvccApiBridge:
         self._ws_ADDITIONAL_DATA_UPDATE_TASK_CHECK_MINUTE = -1
         self._debounced_additional_data_update_task = None
 
+        # some of the write operations require an active evcc sponsorship. This will be set
+        # to 'True' if the user has an active evcc sponsorship is detected in the
+        # coordinator.read_evcc_config_on_startup() method
+        self._is_evcc_sponsorship_active = False
+
         self.host = host
         self._admin_password = opt_password
         self._admin_cookie_expire_datetime = None
@@ -1189,10 +1194,14 @@ class EvccApiBridge:
     async def press_tag(self, a_tag: Tag, value, idx: str = None):
         op_result = None
         # 'configuration' types MUST be authorized
-        if a_tag.type == EP_TYPE.EVCCCONF:
+        if a_tag.type == EP_TYPE.EVCCCONF or a_tag.require_admin_access:
             if not await self.ensure_session_is_authorized():
                 _LOGGER.warning(f"press_tag(): could not authorize session - skipping: {a_tag.json_key}, value: {value}, idx: {idx}")
                 return False, {"err": "evcc password required for operation"}
+
+        if a_tag.require_sponsorship and not self._is_evcc_sponsorship_active:
+            _LOGGER.warning(f"press_tag(): skipping press for tag '{a_tag.json_key}', value: {value} since evcc sponsorship is required but not active")
+            return False, {"err": "evcc sponsorship is not active (but it is required for this operation)"}
 
         # check, if we must "re-write" the type...
         if hasattr(a_tag, "write_type") and a_tag.write_type is not None:
@@ -1299,10 +1308,14 @@ class EvccApiBridge:
 
     async def write_tag(self, tag: Tag, value, idx_str: str = None, evcc_internal_id:str = None):
         op_result = None
-        if tag.type == EP_TYPE.EVCCCONF:
+        if tag.type == EP_TYPE.EVCCCONF or tag.require_admin_access:
             if not await self.ensure_session_is_authorized():
                 _LOGGER.warning(f"press_tag(): could not authorize session - skipping: {tag.json_key}, value: {value}, idx_str: {idx_str}")
                 return False, {"err": "evcc password required for operation"}
+
+        if tag.require_sponsorship and not self._is_evcc_sponsorship_active:
+            _LOGGER.warning(f"write_tag(): skipping write for tag '{tag.json_key}', value: {value} since evcc sponsorship is required but not active")
+            return False, {"err": "evcc sponsorship is not active (but it is required for this operation)"}
 
         if hasattr(tag, "write_type") and tag.write_type is not None:
             final_type = tag.write_type

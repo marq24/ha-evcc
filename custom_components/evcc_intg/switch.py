@@ -18,6 +18,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
     entities = []
     for description in SWITCH_ENTITIES:
+        if coordinator.skipp_adding_entity(description.tag, "SWITCH", f"{description.tag}"):
+            continue
+
         entity = EvccSwitch(coordinator, description)
         entities.append(entity)
 
@@ -40,6 +43,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
         for a_stub in SWITCH_ENTITIES_PER_LOADPOINT:
             # get rid of all stub's that are not supported by integrated devices
             if lp_is_integrated and not a_stub.integrated_supported:
+                continue
+
+            if coordinator.skipp_adding_entity(a_stub.tag, "SWITCH", f"{a_stub.tag}-{a_lp_key}"):
                 continue
 
             the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
@@ -71,8 +77,10 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
         veh_name_addon = a_vehicle_obj["name"]
 
         for a_stub in SWITCH_ENTITIES_PER_VEHICLE:
-            the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
+            if coordinator.skipp_adding_entity(a_stub.tag, "SWITCH", f"{a_stub.tag}-{a_vehicle_key}"):
+                continue
 
+            the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
             description = ExtSwitchEntityDescription(
                 tag=a_stub.tag,
                 key=f"{veh_id_addon}_{the_key}", # if not patch_keys else f"{veh_id_addon}_{the_key}_{a_stub.json_idx[0]}",

@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from custom_components.evcc_intg.pyevcc_ha.keys import Tag
 from . import EvccDataUpdateCoordinator, EvccBaseEntity
-from .const import DOMAIN, NUMBER_ENTITIES, ExtNumberEntityDescription, NUMBER_ENTITIES_PER_LOADPOINT
+from .const import DOMAIN, NUMBER_ENTITIES, NUMBER_ENTITIES_PER_LOADPOINT, ExtNumberEntityDescription
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +19,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
     entities = []
     for description in NUMBER_ENTITIES:
+        if coordinator.skipp_adding_entity(description.tag, "NUMBER", f"{description.tag}"):
+            continue
+
         if description.tag == Tag.BATTERYGRIDCHARGELIMIT:
             # evcc checks the battery grid charge limit against the planner tariff (same as the
             # loadpoint smartCostLimit) - so when the planner is a co2 tariff, the limit is in g/kWh
@@ -72,6 +75,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
         for a_stub in NUMBER_ENTITIES_PER_LOADPOINT:
             # get rid of all stub's that are not supported by integrated devices
             if lp_is_integrated and not a_stub.integrated_supported:
+                continue
+
+            if coordinator.skipp_adding_entity(a_stub.tag, "NUMBER", f"{a_stub.tag}-{a_lp_key}"):
                 continue
 
             force_celsius = lp_is_heating and a_stub.tag == Tag.LIMITSOC

@@ -79,6 +79,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
 
     # finally creating all the Sensors, based on the descriptions
     for description in the_sensors_list:
+        if coordinator.skipp_adding_entity(description.tag, "SENSOR", f"{description.tag}"):
+            continue
+
         # enable all CONFIGURATION entities if config-data is available
         if configuration_data_available and description.tag.type == EP_TYPE.EVCCCONF:
             if not description.entity_registry_enabled_default:
@@ -109,6 +112,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
 
         for a_stub in SENSOR_ENTITIES_PER_LOADPOINT:
             if not lp_is_integrated or a_stub.integrated_supported:
+                if coordinator.skipp_adding_entity(a_stub.tag, "SENSOR", f"{a_stub.tag}-{a_lp_key}"):
+                    continue
+
                 force_enable_by_default = configuration_data_available and a_stub.tag.type == EP_TYPE.EVCCCONF
                 # well - a hack to show any heating related loadpoints with temperature units...
                 # note: this will not change the label (that still show 'SOC')
@@ -181,6 +187,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
                 _LOGGER.debug(f"Skipping EVCCCONF sensor {a_stub.tag} for vehicle {veh_name_addon} due to _request_ext_vehicle_data = FALSE")
                 continue
 
+            if coordinator.skipp_adding_entity(a_stub.tag, "SENSOR", f"{a_stub.tag}-{a_vehicle_key}"):
+                continue
+
             force_enable_by_default = configuration_data_available and a_stub.tag.type == EP_TYPE.EVCCCONF
             # only when the json_idx has a length of 1, we must patch our key & translation_key
             patch_keys = a_stub.json_idx is not None and len(a_stub.json_idx) == 1
@@ -235,6 +244,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
             # a_circuit_config = coordinator._circuit[a_circuit_key]
             for a_stub in SENSOR_ENTITIES_PER_CIRCUIT:
                 if a_stub.integrated_supported:
+                    if coordinator.skipp_adding_entity(a_stub.tag, "SENSOR", f"{a_stub.tag}-{a_circuit_key}"):
+                        continue
+
                     force_enable_by_default = configuration_data_available and a_stub.tag.type == EP_TYPE.EVCCCONF
                     the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
                     description = ExtSensorEntityDescription(
@@ -265,6 +277,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
         meter_data = coordinator.data.get(ADDITIONAL_ENDPOINTS_DATA_EVCCCONF, {}).get(EVCCCONF_KEY_CONFIG, {}).get(EVCCCONF_DEVICE_TYPES.METER.value, {})
         for a_meter_key in meter_data:
             for a_stub in SENSOR_ENTITIES_PER_METER:
+                if coordinator.skipp_adding_entity(a_stub.tag, "SENSOR", f"{a_stub.tag}-{a_meter_key}"):
+                    continue
+
                 #value = coordinator.read_tag_configuration(a_stub.tag, a_meter_key)
                 #if value is not None:
                     # _LOGGER.debug(f"{a_stub.tag.entity_key} for meter '{a_meter_key}' -> {value}")

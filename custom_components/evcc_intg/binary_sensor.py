@@ -24,6 +24,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
     entities = []
     for description in BINARY_ENTITIES:
+        if coordinator.skipp_adding_entity(description.tag, "BINARY_SENSOR", f"{description.tag}"):
+            continue
+
         entity = EvccBinarySensor(coordinator, description)
         entities.append(entity)
 
@@ -51,6 +54,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
                 if a_stub.tag != Tag.DISABLEDINEVCCCONFIG:
                     continue
 
+            if coordinator.skipp_adding_entity(a_stub.tag, "BINARY_SENSOR", f"{a_stub.tag}-{a_lp_key}"):
+                continue
+
             if not lp_is_integrated or a_stub.integrated_supported:
                 the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
                 description = ExtBinarySensorEntityDescription(
@@ -77,6 +83,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
             # a_circuit_config = coordinator._circuit[a_circuit_key]
             for a_stub in BINARY_ENTITIES_PER_CIRCUIT:
                 if a_stub.integrated_supported:
+                    if coordinator.skipp_adding_entity(a_stub.tag, "BINARY_SENSOR", f"{a_stub.tag}-{a_circuit_key}"):
+                        continue
+
                     the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
                     description = ExtBinarySensorEntityDescription(
                         tag=a_stub.tag,

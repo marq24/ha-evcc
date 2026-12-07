@@ -24,6 +24,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
 
     entities = []
     for description in BUTTONS_ENTITIES:
+        if coordinator.skipp_adding_entity(description.tag, "BUTTON", f"{description.tag}"):
+            continue
+
         # enable all CONFIGURATION entities if config-data is available
         if configuration_data_available and description.tag.type == EP_TYPE.EVCCCONF:
             if not description.entity_registry_enabled_default:
@@ -55,6 +58,10 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
             # get rid of all stub's that are not supported by integrated devices
             if lp_is_integrated and not a_stub.integrated_supported:
                 continue
+
+            if coordinator.skipp_adding_entity(a_stub.tag, "BUTTON", f"{a_stub.tag}-{a_lp_key}"):
+                continue
+
             force_enable_by_default = configuration_data_available and a_stub.tag.type == EP_TYPE.EVCCCONF
             the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
             description = ExtButtonEntityDescription(

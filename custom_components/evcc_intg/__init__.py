@@ -368,12 +368,13 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         self._request_ext_vehicle_data_interval = config_entry.data.get(CONF_EXTENDED_VEHICLE_DATA_INTERVAL, 3600)
         self._request_ext_meter_data = config_entry.data.get(CONF_EXTENDED_METER_DATA, False)
         self._request_ext_meter_data_interval = config_entry.data.get(CONF_EXTENDED_METER_DATA_INTERVAL, 3600)
+        admin_access_pwd = config_entry.data.get(CONF_PASSWORD, None)
 
         self.bridge = EvccApiBridge(host=config_entry.data.get(CONF_HOST, "NOT-CONFIGURED"),
                                     web_session=http_session,
                                     coordinator=self,
                                     lang=lang,
-                                    opt_password=config_entry.data.get(CONF_PASSWORD, None),
+                                    opt_password=admin_access_pwd,
                                     ext_vehicle_data=self._request_ext_vehicle_data,
                                     ext_meter_data=self._request_ext_meter_data)
 
@@ -421,6 +422,15 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
 
         # for restart_tasks...
         self._restart_evcc_and_integration_task = None
+
+        # some evcc features require a sponsor token - currently this
+        # only affects the 'optimizer' feature, but in the future here
+        # in this integration...
+        self._is_evcc_sponsorship_active = False
+
+        # some entities of the integration require admin access to the
+        # evcc backend - we need to check if the user has set a password
+        self._support_admin_only_entities = admin_access_pwd is not None and len(admin_access_pwd) > 0
 
         # when we use the websocket we need to call the super constructor without update_interval...
         if self.use_ws:
@@ -522,6 +532,17 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         self.bridge.clear_data()
         self.data.clear()
 
+    def skipp_adding_entity(self, a_tag: Tag, a_type: str, logging_key: str):
+        if a_tag.require_sponsorship and not self._is_evcc_sponsorship_active:
+            _LOGGER.debug(f"{a_type} skipping tag '{logging_key}' since it requires an active evcc sponsorship but it is not active")
+            return True
+
+        if a_tag.require_admin_access and not self._support_admin_only_entities:
+            _LOGGER.debug(f"{a_type} skipping tag '{logging_key}' since it requires admin access to the evcc backend but no admin password is configured")
+            return True
+
+        return False
+
     def is_evcc_version_or_higher(self, other:Version):
         if self._evcc_version is not None and other is not None:
             return self._evcc_version >= other
@@ -548,6 +569,24 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         else:
             self._version_data = "UNKNOWN"
 
+        # just logging the access level during the startup...
+        if self._support_admin_only_entities:
+            _LOGGER.debug(f"Admin API access is available - some additional entities will be created")
+        else:
+            _LOGGER.debug(f"Admin API access is not available - some optional entities will not be created")
+
+        if "sponsor" in initdata:
+            sponsor_status_obj = initdata.get("sponsor", {}).get("status", {})
+            if len(sponsor_status_obj) > 0 and "token" in sponsor_status_obj:
+                if len(sponsor_status_obj.get("token", "")) > 0:
+                    expire_datetime = self._convert_time(sponsor_status_obj.get("expiresAt", None))
+                    if expire_datetime is not None:
+                        if expire_datetime >= datetime.now(timezone.utc):
+                            _LOGGER.debug(f"read_evcc_config_on_startup(): an active evcc sponsorship detected")
+                            self._is_evcc_sponsorship_active = True
+                            self.bridge._is_evcc_sponsorship_active = True
+                        else:
+                            _LOGGER.info(f"read_evcc_config_on_startup(): evcc sponsorship EXPIRED at {expire_datetime} - no active sponsorship detected")
 
         if "timezone" in initdata:
             raw_tz_info = initdata["timezone"]

@@ -23,6 +23,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
 
     entities = []
     for description in SELECT_ENTITIES:
+        if coordinator.skipp_adding_entity(description.tag, "SELECT", f"{description.tag}"):
+            continue
+
         entity = EvccSelect(coordinator, description)
         entities.append(entity)
         if description.tag in SOCS_TAG_LIST:
@@ -63,6 +66,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
             else:
                 if a_stub.tag in [Tag.MODE_SMART, Tag.ALWAYS_CHARGE]:
                     continue
+
+            if coordinator.skipp_adding_entity(a_stub.tag, "SELECT", f"{a_stub.tag}-{a_lp_key}"):
+                continue
 
             the_key = a_stub.tag.entity_key if a_stub.tag.entity_key is not None else a_stub.tag.json_key
             description = ExtSelectEntityDescription(
@@ -127,7 +133,10 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
 
                 _LOGGER.debug("check_min_max_after_init(): SELECT init is COMPLETED")
         except BaseException as err:
-            _LOGGER.warning(f"check_min_max_after_init(): SELECT Error in check_min_max: {type(err).__name__} {err}")
+            if isinstance(err, asyncio.CancelledError):
+                _LOGGER.debug(f"check_min_max_after_init(): SELECT task was cancelled")
+            else:
+                _LOGGER.warning(f"check_min_max_after_init(): SELECT Error in check_min_max: {type(err).__name__} {err}")
 
     asyncio.create_task(_check_min_max_after_init())
 

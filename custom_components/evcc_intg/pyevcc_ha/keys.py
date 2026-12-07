@@ -71,6 +71,13 @@ class ApiKey(NamedTuple):
     # if the rule defined in the dict is true
     available_rule: AvailableRule = None
 
+    # when an API call just can be made if user
+    # is an active evcc sponsor - then this flag will be set to True
+    require_sponsorship: bool = False
+
+    # when the API call needs to be authorized with the evcc admin password - then this flag will be set to True
+    require_admin_access: bool = True if type == EP_TYPE.EVCCCONF else False
+
     @property
     def snake_case(self) -> str:
         return camel_to_snake(self.json_key)
@@ -98,17 +105,18 @@ class Tag(ApiKey, Enum):
     EVOPT_RESULT_OBJECT = ApiKey(json_key=JSONKEY_EVOPT_RES, type=EP_TYPE.EVOPT)
     EVOPT_DETAILS_OBJECT = ApiKey(json_key=JSONKEY_EVOPT_DETAILS, type=EP_TYPE.EVOPT)
     # starts an optimizer run right away, as the button on evcc's optimizer page does
-    OPTIMIZE_REFRESH = ApiKey(entity_key="optimize", json_key=f"{INTERNAL_ONLY}_optimize", type=EP_TYPE.EVOPT, write_key="optimize", expected_http_status_response=200)
-
-    OPTIMIZER = ApiKey(json_key="optimizer", type=EP_TYPE.SITE, writeable=True, write_key="config/optimizer")
+    OPTIMIZE_REFRESH = ApiKey(entity_key="optimize", json_key=f"{INTERNAL_ONLY}_optimize", type=EP_TYPE.EVOPT,
+                              write_key="optimize", require_admin_access=True, require_sponsorship=True, expected_http_status_response=200)
+    OPTIMIZER = ApiKey(json_key="optimizer", type=EP_TYPE.SITE,
+                       writeable=True, write_key="config/optimizer", require_admin_access=True, require_sponsorship=True)
     OPTIMIZERAUTOMATIC = ApiKey(json_key="optimizerAutomatic", type=EP_TYPE.SITE,
-                                writeable=True, write_key="config/optimizerautomatic", options=["off", "battery", "full"],
+                                writeable=True, write_key="config/optimizerautomatic", require_admin_access=True, require_sponsorship=True, options=["off", "battery", "full"],
                                 available_rule = AvailableRule(tag=OPTIMIZER, valid_values_uc=["1", "ON", "TRUE"]))
     # see https://github.com/evcc-io/evcc/pull/35923 - this is a JSON object that we must send - so a SERVICE seams to be the way to go...
     OPTIMIZERRISKPROFILE = ApiKey(json_key="optimizerRiskProfile", type=EP_TYPE.SITE,
-                                  writeable=True, write_key="optimizerriskprofile")
+                                  writeable=True, write_key="optimizerriskprofile", require_admin_access=True, require_sponsorship=True)
     OPTIMIZERPROFILEPERCENTILE = ApiKey(json_key="profilePercentile", type=EP_TYPE.SITE,
-                                        writeable=True, write_key="profilepercentile",
+                                        writeable=True, write_key="profilepercentile", require_admin_access=True, require_sponsorship=True,
                                         available_rule = AvailableRule(tag=OPTIMIZER, valid_values_uc=["1", "ON", "TRUE"]))
 
     ###################################
