@@ -221,16 +221,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
                 _LOGGER.debug(f"async_setup_entry(): starting watchdog delayed... (when EVENT_HOMEASSISTANT_STARTED is fired)")
                 hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, coordinator.start_watchdog)
 
-        config_entry.async_on_unload(config_entry.add_update_listener(entry_update_listener))
-
-        # async def delayed_startup_logic(hass):
-        #     _LOGGER.debug(f"delayed_startup_logic(): STARTING delayed_startup_logic... [will wait another 30sec...]")
-        #     await asyncio.sleep(30)
-        #     _LOGGER.debug(f"delayed_startup_logic(): finally trigger an integration RELOAD!")
-        #     await hass.config_entries.async_reload(config_entry.entry_id)
-        #
-        # async_at_start(hass, delayed_startup_logic)
-
         # ok we are done...
         _LOGGER.info(f"async_setup_entry(): completed successfully for entry: {config_entry.entry_id}")
         return True
@@ -262,12 +252,6 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
             hass.services.async_remove(DOMAIN, SERVICE_DEL_OPTIMIZER_RISK_PROFILE)
 
     return unload_ok
-
-
-async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-    """Update the configuration of the host entity."""
-    _LOGGER.debug(f"entry_update_listener() called for entry: {config_entry.entry_id}")
-    await hass.config_entries.async_reload(config_entry.entry_id)
 
 
 async def async_remove_config_entry_device(hass: HomeAssistant, config_entry: ConfigEntry, device_entry: DeviceEntry) -> bool:
