@@ -95,6 +95,7 @@ class PV_CONTENT(Enum):
 class FORECAST_CONTENT(Enum):
     GRID    = "grid"
     SOLAR   = "solar"
+    SOLARDETAILS = "solarDetails"
     FEEDIN  = "feedin"
     PLANNER = "planner"
 

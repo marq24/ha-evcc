@@ -580,15 +580,31 @@ class EvccSensor(EvccBaseEntity, SensorEntity, RestoreEntity):
                 elif self.tag == Tag.FORECAST_SOLAR and FORECAST_CONTENT.SOLAR.value in data:
                     a_object = data[FORECAST_CONTENT.SOLAR.value]
                     # Fix (masked) exception when a_object is None
-                    if a_object is not None and "timeseries" in a_object:
-                        a_copy_object = a_object.copy()
-                        a_array = a_copy_object["timeseries"]
-                        if a_array is not None and ("ts" in a_array[0] or isinstance(a_array[0], list)):
-                            a_copy_object["timeseries"] = compress_timeseries(a_array)
-                        else:
-                            a_copy_object["timeseries"] = a_array
+                    if a_object is not None:
+                        # see https://github.com/evcc-io/evcc/pull/36875 explaining, that now `solar` is separated into
+                        # `solar` and `solarDetails` - so we need to check if the a_object is now the new a list
+                        # or still dict with `timeseries`
+                        a_timeseries_obj = None
+                        a_container_object = None
+                        if isinstance(a_object, list):
+                            if FORECAST_CONTENT.SOLARDETAILS.value in data:
+                                a_container_object = data[FORECAST_CONTENT.SOLARDETAILS.value].copy()
+                            else:
+                                a_container_object = {}
+                            # 'a_object' is the 'timeseries' data...
+                            a_timeseries_obj = a_object.copy()
+                        elif isinstance(a_object, dict) and "timeseries" in a_object:
+                            a_container_object = a_object.copy()
+                            a_timeseries_obj = a_container_object["timeseries"]
 
-                        return a_copy_object
+                        if a_container_object is not None and a_timeseries_obj is not None:
+                            if "ts" in a_timeseries_obj[0] or isinstance(a_timeseries_obj[0], list):
+                                a_container_object["timeseries"] = compress_timeseries(a_timeseries_obj)
+                            else:
+                                a_container_object["timeseries"] = a_timeseries_obj
+                            return a_container_object
+                        else:
+                            return a_object
                     else:
                         # return the original object
                         return a_object
@@ -759,12 +775,18 @@ class EvccSensor(EvccBaseEntity, SensorEntity, RestoreEntity):
                 if self.tag in [Tag.FORECAST_GRID, Tag.FORECAST_FEEDIN, Tag.FORECAST_PLANNER]:
                     value = self.get_current_value_from_timeseries(value)
                 elif self.tag == Tag.FORECAST_SOLAR:
-                    if "timeseries" in value:
-                        value = self.get_current_value_from_timeseries(value["timeseries"])
-                    elif "today" in value and "energy" in value["today"]:
-                        value = value["today"]["energy"]
-                    else:
-                        value = None
+                    # see https://github.com/evcc-io/evcc/pull/36875 explaining, that now `solar` is separated into
+                    # `solar` and `solarDetails` - so we need to check if the a_object is now the new a list
+                    # or still dict with `timeseries`
+                    if isinstance(value, list):
+                        value = self.get_current_value_from_timeseries(value)
+                    elif isinstance(value, dict):
+                        if "timeseries" in value:
+                            value = self.get_current_value_from_timeseries(value["timeseries"])
+                        elif "today" in value and "energy" in value["today"]:
+                            value = value["today"]["energy"]
+                        else:
+                            value = None
                 else:
                     # if the value is a list (or dict), but could not be extracted (cause of none matching indices) we need
                     # to purge the value to None!
