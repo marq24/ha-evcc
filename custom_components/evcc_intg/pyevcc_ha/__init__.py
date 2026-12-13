@@ -777,7 +777,9 @@ class EvccApiBridge:
                     # for whatever reason the objects returned by /api/config/devices/circuit does not
                     # provide a /api/config/devices/circuit/{name}/status endpoint - so we ignore
                     # this configuration right now...
-                    if a_object_type == EVCCCONF_DEVICES and a_sub_type == EVCCCONF_DEVICE_TYPES.CIRCUIT.value:
+                    # 2026/12/13 as reported in #374 the same applies for HEMS devices - so we will skip
+                    # those as well (for now)
+                    if a_object_type == EVCCCONF_DEVICES and a_sub_type in [EVCCCONF_DEVICE_TYPES.CIRCUIT.value, EVCCCONF_DEVICE_TYPES.HEMS.value]:
                         _LOGGER.info(f"SKIPPING configuration for sub-object type '{a_object_type}/{a_sub_type}', creating empty entry")
                         the_configuration[a_object_type][a_sub_type] = {}
                         continue
