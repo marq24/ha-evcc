@@ -170,6 +170,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
                             key = f"cstotal_{description.key}",
                             translation_key = a_stub.tag.entity_key,
                             name_addon = lp_name_addon if multi_loadpoint_config else None,
+                            sessions_key = lp_name_addon,
                         )
 
                 entity = EvccSensor(coordinator, description)
@@ -232,7 +233,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
                         description,
                         key = f"cstotal_{description.key}",
                         translation_key = a_stub.tag.entity_key,
-                        name_addon = veh_name_addon
+                        name_addon = veh_name_addon,
+                        sessions_key = veh_name_addon,
                     )
 
             entity = EvccSensor(coordinator, description)
@@ -715,7 +717,7 @@ class EvccSensor(EvccBaseEntity, SensorEntity, RestoreEntity):
     def native_value(self):
         """Return the state of the sensor."""
         if self.tag.type == EP_TYPE.SESSIONS:
-            attr_data = self.coordinator.read_tag_sessions(self.tag, self._attr_name_addon)
+            attr_data = self.coordinator.read_tag_sessions(self.tag, self.entity_description.sessions_key)
             if attr_data is not None:
                 if isinstance(attr_data, (dict, list)):
                     if SESSIONS_KEY_TOTAL in attr_data:
