@@ -31,7 +31,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
         if description.tag in SOCS_TAG_LIST:
             coordinator.select_entities_dict[description.tag] = entity
 
-    multi_loadpoint_config = len(coordinator._loadpoint) > 1
     for a_lp_key in coordinator._loadpoint:
         load_point_config = coordinator._loadpoint[a_lp_key]
         if load_point_config["is_disabled"]:
@@ -76,7 +75,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
                 lp_idx=lp_api_index,
                 key=f"{lp_id_addon}_{the_key}",
                 translation_key=f"{the_key}_alt" if (a_stub.tag == Tag.MODE_SMART and (lp_is_heating or lp_is_integrated)) else the_key,
-                name_addon=lp_name_addon if multi_loadpoint_config else None,
+                name_addon=lp_name_addon,
                 icon=a_stub.icon,
                 device_class=a_stub.device_class,
                 unit_of_measurement=a_stub.unit_of_measurement,
