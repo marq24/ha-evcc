@@ -174,6 +174,7 @@ class ExtSensorEntityDescription(SensorEntityDescription):
     factor: int | None = None
     lookup: bool | None = None
     ignore_zero: bool | None = None
+    sessions_key: str | None = None
 
 @dataclass(frozen=True)
 class ExtSwitchEntityDescriptionStub(EntityDescriptionStub):
