@@ -42,6 +42,8 @@ JSONKEY_BATTERYMODE: Final = "batteryMode"
 JSONKEY_BATTERYPOWER: Final = "batteryPower"
 #JSONKEY_BATTERYSOC: Final = "batterySoc"
 JSONKEY_HOMEPOWER: Final = "homePower"
+# the start of the last 15min slot evcc has written to its energy history (evcc 0.311+)
+JSONKEY_HISTORY_UPDATED: Final = "historyUpdated"
 JSONKEY_PVENERGY: Final = "pvEnergy"
 JSONKEY_PVPOWER: Final = "pvPower"
 JSONKEY_PV: Final = "pv"

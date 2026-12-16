@@ -1,9 +1,11 @@
 import logging
+from datetime import timedelta
 from typing import Final
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 
 from . import EvccDataUpdateCoordinator, Tag
 from .const import DOMAIN
@@ -13,16 +15,23 @@ _LOGGER: logging.Logger = logging.getLogger(__package__)
 
 # on-demand request/response commands that allow frontend cards (e.g. hass-evcc-card) to fetch evcc
 # data that does not map well to entities: tariff/forecast time-series, the detailed charging
-# session history and a read-only charging-plan preview. The card calls these via 'hass.callWS(...)'
-# over the already authorized HA websocket connection - so ha-evcc performs the actual evcc call
-# server-side (no CORS/mixed-content issues, no additional entities and no recorder load). The
-# commands are registered once (globally) and resolve the target config-entry at call time via the
-# provided 'entry_id'.
+# session history, the energy history of the meters and a read-only charging-plan preview. The card
+# calls these via 'hass.callWS(...)' over the already authorized HA websocket connection - so
+# ha-evcc performs the actual evcc call server-side (no CORS/mixed-content issues, no additional
+# entities and no recorder load). The commands are registered once (globally) and resolve the
+# target config-entry at call time via the provided 'entry_id'.
 
 # advertised via the 'evcc_intg/capabilities' command - so a card can check what is supported
-SUPPORTED_COMMANDS: Final = ["forecast", "sessions", "plan_preview", "optimizer"]
+SUPPORTED_COMMANDS: Final = ["forecast", "sessions", "energy_history", "plan_preview", "optimizer"]
 TARIFF_KINDS: Final = ["grid", "feedin", "solar", "planner"]
 PLAN_PREVIEW_KINDS: Final = ["soc", "energy"]
+ENERGY_HISTORY_AGGREGATES: Final = ["15m", "hour", "day", "month"]
+# the longest range per aggregate: evcc answers '15m' and 'hour' with every slot of the range, so
+# the size grows with the range (15m: ~5 MB per month with 16 meters) - a year would be ~60 MB that
+# evcc, ha-evcc and the websocket connection have to handle at once. A calendar month (15m) and a
+# quarter (hour) fit, one day more covers daylight saving time and any time zone offset. 'day'
+# and 'month' carry only the slots with data, so they need no limit
+ENERGY_HISTORY_MAX_RANGE: Final = {"15m": timedelta(days=32), "hour": timedelta(days=93)}
 
 
 def coordinator_for(hass: HomeAssistant, connection, msg) -> EvccDataUpdateCoordinator | None:
@@ -67,6 +76,60 @@ async def extension_session_data(hass: HomeAssistant, connection, msg):
     if coordinator is not None:
         sessions = await coordinator.bridge.evcc_card_read_sessions_raw(msg.get("year", None), msg.get("month", None))
         connection.send_result(msg["id"], {"sessions": sessions})
+
+
+def rfc3339_timestamp(value) -> str:
+    # evcc parses 'from' and 'to' as RFC3339 and rejects a timestamp without a time zone offset -
+    # so we check this here (the card gets a proper error message) and pass the timestamp on in
+    # a normalized form
+    parsed = dt_util.parse_datetime(value) if isinstance(value, str) else None
+    if parsed is None or parsed.tzinfo is None:
+        raise vol.Invalid("expected an RFC3339 timestamp with a time zone offset")
+    return parsed.isoformat()
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "evcc_intg/energy_history",
+    vol.Required("entry_id"): str,
+    # 'from' and 'to' are optional for evcc, but without them evcc reads its complete history - so
+    # we require them (and limit the range for '15m' and 'hour', see ENERGY_HISTORY_MAX_RANGE)
+    vol.Required("from"): rfc3339_timestamp,
+    vol.Required("to"): rfc3339_timestamp,
+    vol.Required("aggregate"): vol.In(ENERGY_HISTORY_AGGREGATES),
+    vol.Optional("grouped"): bool,
+    vol.Optional("group"): str,
+    vol.Optional("name"): str,
+    vol.Optional("title"): str,
+})
+@websocket_api.async_response
+async def extension_energy_history(hass: HomeAssistant, connection, msg):
+    max_range = ENERGY_HISTORY_MAX_RANGE.get(msg["aggregate"], None)
+    if max_range is not None and dt_util.parse_datetime(msg["to"]) - dt_util.parse_datetime(msg["from"]) > max_range:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT,
+                              f"the range of the '{msg['aggregate']}' aggregate is limited to {max_range.days} days")
+        return
+
+    coordinator = coordinator_for(hass, connection, msg)
+    if coordinator is None:
+        return
+
+    params = {"from": msg["from"], "to": msg["to"], "aggregate": msg["aggregate"]}
+    # one series per group instead of one per meter title
+    if msg.get("grouped", False):
+        params["grouped"] = "true"
+    # an empty filter value is ignored by evcc anyway
+    for a_filter in ["group", "name", "title"]:
+        if msg.get(a_filter, None):
+            params[a_filter] = msg[a_filter]
+
+    series = await coordinator.bridge.evcc_card_read_energy_history(params)
+
+    # the grid series carry 'cost' and 'returnCost' fields without a unit - so we add the currency
+    # (same enrichment as for the forecast and the plan preview)
+    connection.send_result(msg["id"], {
+        "series": series,
+        "currency": coordinator._currency,
+    })
 
 
 @websocket_api.websocket_command({
@@ -149,6 +212,7 @@ def extension_capabilities(hass: HomeAssistant, connection, msg):
 def async_register_evcc_card_websocket_commands(hass: HomeAssistant):
     websocket_api.async_register_command(hass, extension_forecast_data)
     websocket_api.async_register_command(hass, extension_session_data)
+    websocket_api.async_register_command(hass, extension_energy_history)
     websocket_api.async_register_command(hass, extension_plan_preview)
     websocket_api.async_register_command(hass, extension_optimizer)
     websocket_api.async_register_command(hass, extension_capabilities)
