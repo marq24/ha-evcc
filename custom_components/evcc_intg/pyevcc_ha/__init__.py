@@ -18,6 +18,7 @@ from custom_components.evcc_intg.pyevcc_ha.const import (
     TRANSLATIONS,
     JSONKEY_LOADPOINTS,
     JSONKEY_VEHICLES,
+    JSONKEY_HISTORY_UPDATED,
     ADDITIONAL_ENDPOINTS_DATA_TARIFF,
     ADDITIONAL_ENDPOINTS_DATA_SESSIONS,
     SESSIONS_KEY_RAW,
@@ -312,6 +313,11 @@ class EvccApiBridge:
             self._CONFIG_METER_UPDATE_INTERVAL_IN_SECONDS = 60 * 60
 
         self._data = {}
+
+        # answers of the evcc card 'energy_history' command, kept until evcc has written its next
+        # 15min slot (see evcc_card_read_energy_history())
+        self._ENERGY_HISTORY_CACHE_SLOT = None
+        self._energy_history_cache = {}
 
         # by default, we do not request the tariff endpoints
         self.request_tariff_endpoints = False
@@ -1614,6 +1620,49 @@ class EvccApiBridge:
                 except Exception as err:
                     _LOGGER.info(f"read_sessions_raw(): could not parse 'created' {created} -> {type(err).__name__}: {err}")
         return filtered
+
+    async def evcc_card_read_energy_history(self, params: dict) -> list:
+        # evcc writes its energy history once per 15min slot, so an answer stays valid until the
+        # next slot has been written: a card that switches back and forth between periods or
+        # several cards showing the same period will not reach evcc again. evcc tells us via its
+        # websocket when it has written a slot ('historyUpdated', with its first cycle after the slot
+        # boundary) - without that key (evcc < 0.311 or no websocket data yet) we fall back to
+        # the clock (which can't know when evcc has finished writing the slot)
+        current_slot = None
+        if self._data is not None:
+            current_slot = self._data.get(JSONKEY_HISTORY_UPDATED, None)
+        if current_slot is None:
+            current_slot = int(time.time() // (15 * 60))
+
+        if self._ENERGY_HISTORY_CACHE_SLOT != current_slot:
+            self._ENERGY_HISTORY_CACHE_SLOT = current_slot
+            self._energy_history_cache = {}
+
+        cache_key = tuple(sorted(params.items()))
+        if cache_key in self._energy_history_cache:
+            return self._energy_history_cache[cache_key]
+
+        # GET /api/history/energy?from={rfc3339}&to={rfc3339}&aggregate={15m|hour|day|month}
+        #                         [&grouped=true][&group=][&name=][&title=]
+        # -> a list of series (one per meter title or per group) with the energy of each slot,
+        # evcc answers with 'null' when there is no data for the requested range or filter.
+        # The parameters are passed via 'params', so the timestamp offsets ('+01:00') and the
+        # titles get url encoded (an unencoded '+' would be read as a blank by evcc)
+        req = f"{self.host}/api/history/energy"
+        _LOGGER.debug(f"GET request: {req} {params}")
+        # evcc sums up the slots in its database on every request, so we allow more time than for
+        # the other card requests
+        r_json = await _do_request(method=self.web_session.get(url=req, params=params, ssl=False, timeout=static_30sec_timeout))
+        if isinstance(r_json, list):
+            # a new slot could have been written while we have waited for the answer - then the
+            # answer may miss that slot and must not become part of the cache for the new slot
+            if self._ENERGY_HISTORY_CACHE_SLOT == current_slot:
+                self._energy_history_cache[cache_key] = r_json
+            return r_json
+
+        # 'null' (no data), an error answer or no answer at all - nothing is cached here, so the
+        # next request of the card will ask evcc again
+        return []
 
     async def evcc_card_read_loadpoint_plan_static_preview(self, lp_idx: str, kind: str, value: str, rfc_date: str) -> dict:
         # here we have no caching strategy... so we must 'hope' the evcc-card will not hammer
