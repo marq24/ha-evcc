@@ -22,7 +22,7 @@ A feature may therefore be declined even if someone offers to implement it.
 
 As a general design principle, these integrations prefer to expose reliable data provided by the underlying device or service. Interpretation of that data should remain with Home Assistant or user automations where appropriate.
 
-For larger changes or new entities, please discuss the approach in an issue before starting implementation.
+For larger changes or **new entities**, please discuss the approach in an issue **before starting with your implementation**.
 
 ## AI-assisted contributions
 
