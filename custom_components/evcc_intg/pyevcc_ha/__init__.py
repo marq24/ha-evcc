@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -36,7 +37,6 @@ from custom_components.evcc_intg.pyevcc_ha.const import (
     EP_TYPE,
 )
 from custom_components.evcc_intg.pyevcc_ha.keys import Tag, IS_TRIGGER
-from packaging.version import Version
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -45,8 +45,26 @@ static_30sec_timeout: Final = ClientTimeout(total=30)
 RAW_CLIENT_RESPONSE_KEY = "aiohttp.ClientResponse"
 ADDITIONAL_ENDPOINTS_DATA_SESSIONS_RAW = f"{ADDITIONAL_ENDPOINTS_DATA_SESSIONS}@@@{SESSIONS_KEY_RAW}"
 
-import inspect
 from typing import Any
+
+def safe_path(value: object) -> str:
+    value = str(value)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", value):
+        raise ValueError(f"Invalid URL path segment: {value!r}")
+    return value
+
+def safe_rfc_date(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("RFC date must be a string")
+    if not re.fullmatch(r"[0-9T:+.Z-]+", value):
+        raise ValueError(f"Invalid RFC date: {value!r}")
+    try:
+        dt = parser.isoparse(value)
+    except ValueError as exc:
+        raise ValueError(f"Invalid RFC date: {value!r}") from exc
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        raise ValueError("RFC date must include a timezone")
+    return value
 
 def dump_object(obj: Any, max_depth: int = 3, _seen: set = None) -> Any:
     """
@@ -1576,7 +1594,12 @@ class EvccApiBridge:
                 self.request_tariff_keys.append(kind)
 
             # GET /api/tariff/{grid|feedin|solar|planner} -> typically {"rates": [...]}
-            req = f"{self.host}/api/{EP_TYPE.TARIFF.value}/{kind}"
+            base_url = f"{self.host}/api/{EP_TYPE.TARIFF.value}"
+            try:
+                req = f"{base_url}/{safe_path(kind)}"
+            except ValueError as exc:
+                _LOGGER.info(f"evcc_card_read_tariff(): Invalid URL path segment or RFC date: {exc}")
+                return {}
             _LOGGER.debug(f"GET request: {req}")
             r_json = await _do_request(method=self.web_session.get(url=req, ssl=False, timeout=static_5sec_timeout))
             if self._data is not None and r_json is not None and len(r_json) > 0:
@@ -1670,7 +1693,12 @@ class EvccApiBridge:
 
         # GET /api/loadpoints/{idx}/plan/static/preview/{soc|energy}/{value}/{rfc_date}
         # read-only preview - does NOT persist the plan
-        req = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}/{lp_idx}/plan/static/preview/{kind}/{value}/{rfc_date}"
+        base_url = f"{self.host}/api/{EP_TYPE.LOADPOINTS.value}"
+        try:
+            req = f"{base_url}/{safe_path(lp_idx)}/plan/static/preview/{safe_path(kind)}/{safe_path(value)}/{safe_rfc_date(rfc_date)}"
+        except ValueError as exc:
+            _LOGGER.info(f"evcc_card_read_loadpoint_plan_static_preview(): Invalid URL path segment or RFC date: {exc}")
+            return {}
         _LOGGER.debug(f"GET request: {req}")
         r_json = await _do_request(method=self.web_session.get(url=req, ssl=False, timeout=static_5sec_timeout))
         return r_json if isinstance(r_json, dict) else {}
