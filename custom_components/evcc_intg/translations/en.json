@@ -168,9 +168,10 @@
           "null": "delete",
           "evccunknown": "not-known",
           "normal": "normal",
-          "holddischarge": "lock discharge",
           "charge": "charge",
-          "holdcharge": "lock charge"
+          "holdcharge": "lock charge",
+          "discharge": "discharge",
+          "holddischarge": "lock discharge"
         }
       },
       "prioritysoc": {
