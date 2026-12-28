@@ -114,6 +114,7 @@ class EvccBinarySensor(EvccBaseEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
+        value = None
         try:
             if self.tag == Tag.PLANACTIVEALT:
                 # here we have a special implementation, since the attribute will not be provided via the API (yet)

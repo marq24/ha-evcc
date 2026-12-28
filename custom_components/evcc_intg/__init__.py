@@ -904,9 +904,9 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
         if ADDITIONAL_ENDPOINTS_DATA_SESSIONS in self.data:
             if a_tag == Tag.CHARGING_SESSIONS:
                 return self.data[ADDITIONAL_ENDPOINTS_DATA_SESSIONS]
-            elif a_tag == Tag.CHARGING_SESSIONS_VEHICLES:
+            elif a_tag == Tag.CHARGING_SESSIONS_VEHICLES and SESSIONS_KEY_VEHICLES in self.data[ADDITIONAL_ENDPOINTS_DATA_SESSIONS]:
                 return self.data[ADDITIONAL_ENDPOINTS_DATA_SESSIONS][SESSIONS_KEY_VEHICLES]
-            elif a_tag == Tag.CHARGING_SESSIONS_LOADPOINTS:
+            elif a_tag == Tag.CHARGING_SESSIONS_LOADPOINTS and SESSIONS_KEY_LOADPOINTS in self.data[ADDITIONAL_ENDPOINTS_DATA_SESSIONS]:
                 return self.data[ADDITIONAL_ENDPOINTS_DATA_SESSIONS][SESSIONS_KEY_LOADPOINTS]
 
             elif a_tag.subtype is not None and a_tag.subtype in self.data[ADDITIONAL_ENDPOINTS_DATA_SESSIONS]:
@@ -931,6 +931,9 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
                     return period_data[a_tag.json_key_alias]
 
     def read_tag_loadpoint(self, a_tag: Tag, loadpoint_idx: int = None):
+        if self.data is None or JSONKEY_LOADPOINTS not in self.data:
+            return None
+
         if loadpoint_idx is not None and len(self.data[JSONKEY_LOADPOINTS]) > loadpoint_idx - 1:
             # if tag == Tag.CHARGECURRENTS:
             #    _LOGGER.error(f"valA? {self.data[JSONKEY_LOADPOINTS][loadpoint_idx - 1]}")
@@ -1000,17 +1003,17 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
 
             # yes this is really a hack! [at a certain point the API just returned 'plan' and 'plans' have been removed] ?!
             if JSONKEY_PLAN in self.data[JSONKEY_VEHICLES][vehicle_id] and len(self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLAN]) > 0:
-                if is_veh_PLANSSOC:
+                if is_veh_PLANSSOC and JSONKEY_PLAN_SOC in self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLAN]:
                     value = self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLAN][JSONKEY_PLAN_SOC]
                     return str(int(value))  # float(int(value))/100
-                elif is_veh_PLANSTIME:
+                elif is_veh_PLANSTIME and JSONKEY_PLAN_TIME in self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLAN]:
                     return self._convert_time(self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLAN][JSONKEY_PLAN_TIME])
 
             elif JSONKEY_PLANS_DEPRECATED in self.data[JSONKEY_VEHICLES][vehicle_id] and len(self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLANS_DEPRECATED]) > 0:
-                if is_veh_PLANSSOC:
+                if is_veh_PLANSSOC and JSONKEY_PLAN_SOC in self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLANS_DEPRECATED][0]:
                     value = self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLANS_DEPRECATED][0][JSONKEY_PLAN_SOC]
                     return str(int(value))  # float(int(value))/100
-                elif is_veh_PLANSTIME:
+                elif is_veh_PLANSTIME and JSONKEY_PLAN_TIME in self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLANS_DEPRECATED][0]:
                     return self._convert_time(self.data[JSONKEY_VEHICLES][vehicle_id][JSONKEY_PLANS_DEPRECATED][0][JSONKEY_PLAN_TIME])
             else:
                 return {}
@@ -1201,7 +1204,9 @@ class EvccDataUpdateCoordinator(DataUpdateCoordinator):
                         self.data[a_tag.json_key] = value
 
                 elif a_tag.type == EP_TYPE.LOADPOINTS:
-                    if idx_str is not None:
+                    if self.data is None or JSONKEY_LOADPOINTS not in self.data:
+                        _LOGGER.debug(f"{a_tag} no data update handling for {EP_TYPE.LOADPOINTS.value} since there is no lp data yet - let websocket handle it")
+                    elif idx_str is not None:
                         idx = int(idx_str)
                         if len(self.data[JSONKEY_LOADPOINTS]) > idx - 1:
                             lp_data_at_index = self.data[JSONKEY_LOADPOINTS][idx - 1]
