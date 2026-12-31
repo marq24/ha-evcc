@@ -95,14 +95,14 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
                 is_lp_integrated_device=lp_is_integrated,
 
                 # the entity type specific values...
-                max_value=a_stub.max_value,
-                min_value=a_stub.min_value,
+                #max_value=a_stub.max_value, # with HA2027.x the 'max_value' no longer exists in the NumberEntityDescription
+                #min_value=a_stub.min_value, # with HA2027.x the 'min_value' no longer exists in the NumberEntityDescription
+                #step=a_stub.step, # with HA2027.x the 'step' no longer exists in the NumberEntityDescription
                 mode=a_stub.mode,
                 native_max_value=a_stub.native_max_value,
                 native_min_value=a_stub.native_min_value,
                 native_step=1 if force_celsius else a_stub.native_step,
                 native_unit_of_measurement=UnitOfTemperature.CELSIUS if force_celsius else a_stub.native_unit_of_measurement,
-                step=a_stub.step,
             )
 
             if a_stub.tag in [Tag.SMARTCOSTLIMIT, Tag.SMARTFEEDINPRIORITYLIMIT]:

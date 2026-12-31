@@ -121,14 +121,14 @@ class ExtButtonEntityDescription(ButtonEntityDescription):
 
 @dataclass(frozen=True)
 class ExtNumberEntityDescriptionStub(EntityDescriptionStub):
-    max_value: None = None
-    min_value: None = None
     mode: NumberMode | None = None
     native_max_value: float | None = None
     native_min_value: float | None = None
     native_step: float | None = None
     native_unit_of_measurement: str | None = None
-    step: None = None
+    # max_value: None = None
+    # min_value: None = None
+    # step: None = None
 
 @dataclass(frozen=True)
 class ExtNumberEntityDescription(NumberEntityDescription):
