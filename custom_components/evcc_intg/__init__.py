@@ -257,7 +257,7 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
 async def async_remove_config_entry_device(hass: HomeAssistant, config_entry: ConfigEntry, device_entry: DeviceEntry) -> bool:
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
     # Only handle devices belonging to this integration/config entry
-    if config_entry.entry_id not in device_entry.config_entries:
+    if hasattr(device_entry, "config_entry_id") and config_entry.entry_id != device_entry.config_entry_id:
         return False
 
     if not any(identifier[0] == DOMAIN for identifier in device_entry.identifiers):
